@@ -85,6 +85,13 @@
       "when": 1793942448266,
       "tag": "0011_wallet_binding_wager_fortune_gems",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796543263469,
+      "tag": "0012_narrow_public_content_reads",
+      "breakpoints": true
     }
   ]
 }

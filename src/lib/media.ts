@@ -21,6 +21,22 @@ export async function uploadPublicImage(file: File) {
   return data.signedUrl;
 }
 
+/** Remove the underlying admin-published image so any existing link stops working. */
+export async function deletePublishedImage(imageUrl: string) {
+  const parsed = new URL(imageUrl);
+  const signedPrefix = `/storage/v1/object/sign/${BUCKET}/`;
+  const publicPrefix = `/storage/v1/object/public/${BUCKET}/`;
+  const prefix = parsed.pathname.includes(signedPrefix) ? signedPrefix : publicPrefix;
+  const prefixIndex = parsed.pathname.indexOf(prefix);
+  if (prefixIndex < 0) return;
+
+  const path = decodeURIComponent(parsed.pathname.slice(prefixIndex + prefix.length));
+  if (!path.startsWith("admin/") || path.split("/").includes("..")) return;
+
+  const { error } = await supabase.storage.from(BUCKET).remove([path]);
+  if (error) throw error;
+}
+
 export async function signedUrl(path: string) {
   const { data } = await supabase.storage.from(BUCKET).createSignedUrl(path, 3600);
   return data?.signedUrl ?? "";

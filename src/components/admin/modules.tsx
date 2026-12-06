@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { errMsg } from "@/lib/app-context";
 import { DICT } from "@/lib/i18n-dict";
-import { signedUrl } from "@/lib/media";
+import { deletePublishedImage, signedUrl } from "@/lib/media";
 import { fmt } from "@/lib/sound";
 import { ChatThread } from "@/components/sz/chat-thread";
 import { StatusPill, Empty } from "@/components/sz/bits";
@@ -477,7 +477,15 @@ export function MediaMod() {
   const { data: items } = useRows(`media-${kind}`, () => db.from("media_items").select("*").eq("kind", kind).order("sort"));
   const done = () => { refresh(`media-${kind}`); qc.invalidateQueries(); };
   const add = async (url: string) => { await run(db.from("media_items").insert({ kind, image_url: url, sort: (items?.length ?? 0) + 1 }), "Added"); done(); };
-  const upd = async (id: string, p: Row) => { await run(db.from("media_items").update(p).eq("id", id)); done(); };
+  const upd = async (id: string, p: Row) => {
+    const current = items?.find((item: Row) => item.id === id);
+    if (!(await run(db.from("media_items").update(p).eq("id", id)))) return;
+    if (typeof p.image_url === "string" && current?.image_url && current.image_url !== p.image_url) {
+      try { await deletePublishedImage(current.image_url); }
+      catch { toast.error("The previous image could not be removed."); }
+    }
+    done();
+  };
   const move = async (i: number, dir: -1 | 1) => {
     const a = items![i], b = items![i + dir]; if (!b) return;
     await Promise.all([db.from("media_items").update({ sort: b.sort === a.sort ? i + dir : b.sort }).eq("id", a.id), db.from("media_items").update({ sort: b.sort === a.sort ? i : a.sort }).eq("id", b.id)]);
@@ -488,7 +496,12 @@ export function MediaMod() {
       <div className="mb-3 flex gap-1">{KINDS.map((x) => <Btn key={x.k} variant={kind === x.k ? "primary" : "ghost"} onClick={() => setKind(x.k)}>{x.l}</Btn>)}</div>
       {!items?.length ? <Empty text="No images yet — click Add image." /> : (
         <ul className="space-y-3">
-          {items.map((m, i) => <MediaRow key={m.id} m={m} first={i === 0} last={i === items.length - 1} onMove={(d) => move(i, d)} onSave={(p) => upd(m.id, p)} onDelete={async () => { if (confirmDo("Delete this image?")) { await run(db.from("media_items").delete().eq("id", m.id), "Deleted"); done(); } }} />)}
+          {items.map((m, i) => <MediaRow key={m.id} m={m} first={i === 0} last={i === items.length - 1} onMove={(d) => move(i, d)} onSave={(p) => upd(m.id, p)} onDelete={async () => {
+            if (!confirmDo("Delete this image?")) return;
+            try { await deletePublishedImage(m.image_url); }
+            catch { toast.error("The image could not be securely removed, so it was not deleted."); return; }
+            if (await run(db.from("media_items").delete().eq("id", m.id), "Deleted")) done();
+          }} />)}
         </ul>
       )}
     </Panel>
